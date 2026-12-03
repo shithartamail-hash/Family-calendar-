@@ -906,7 +906,8 @@ const SinaiIcons=(()=>{
  return{entries,icons,choose,get,svg};
 })();
 
-let anchor=new Date(),mode='week',state={members:[],items:[],rewards:[],urgent:[]},channel=null,active=false,busy=false;
+const israelCalendarDate=()=>{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const part=k=>parts.find(x=>x.type===k)?.value||'';return new Date(Number(part('year')),Number(part('month'))-1,Number(part('day')))};
+let anchor=israelCalendarDate(),lastCalendarDay=iso(anchor),mode='week',state={members:[],items:[],rewards:[],urgent:[]},channel=null,active=false,busy=false;
 function show(view){$('login').hidden=view!=='login';$('denied').hidden=view!=='denied';$('screen').hidden=view!=='screen'}
 function status(message){$('syncStatus').textContent=message}
 function stopUpdates(){window.SinaiStickyWall?.reset();active=false;if(channel){db.removeChannel(channel);channel=null}state={members:[],items:[],rewards:[],urgent:[]}}
@@ -969,7 +970,7 @@ function updateTodayCandles(){
 function draw(){
  SinaiHolidays.ensure(anchor);
  updateTodayCandles();
- const s=start(anchor),end=add(s,6),today=new Date();
+ const s=start(anchor),end=add(s,6),today=israelCalendarDate();
  $('range').textContent=mode==='week'?`${s.getDate()}–${end.getDate()} ${months[end.getMonth()]} ${end.getFullYear()}`:`${months[anchor.getMonth()]} ${anchor.getFullYear()}`;
  const notices=state.urgent||[];$('alert').hidden=!notices.length;$('alertText').textContent=notices.map(x=>x.content).join('  •  ');
   const jokeIndex=Math.floor((new Date().setHours(0,0,0,0))/86400000)%jokes.length; const dailyJoke=jokes[jokeIndex];$('joke').textContent=dailyJoke.text;$('jokeIllustration').textContent=dailyJoke.icon;
@@ -979,18 +980,27 @@ function draw(){
   $('weekGrid').innerHTML=names.map((name,i)=>{const d=add(s,i),ds=iso(d);return `<article class="day ${same(d,today)?'today':''}"><div class="dayhead"><div class="name">${name}</div><div class="date">${fmt(d)}</div>${SinaiHolidays.get(ds).map(n=>`<div class="holiday">${esc(n)}</div>`).join('')}</div><div class="events">${eventsOn(ds).map(eventHtml).join('')}</div>${rewardHtml(ds)}</article>`}).join('');
  }else{
   const first=new Date(anchor.getFullYear(),anchor.getMonth(),1),gridStart=start(first);
-  $('monthGrid').innerHTML=Array.from({length:42},(_,i)=>{const d=add(gridStart,i),inside=d.getMonth()===anchor.getMonth(),ev=inside?eventsOn(iso(d)):[];return `<div class="monthcell ${inside?'':'outside'} ${same(d,today)?'today':''}"><strong>${d.getDate()}</strong>${SinaiHolidays.get(iso(d)).map(n=>`<p class="holiday">${esc(n)}</p>`).join('')}${ev.slice(0,3).map(e=>`<p class="month-event">${SinaiIcons.svg(e.icon_key,e.title,15)}<span class="month-event-label">${esc(e.title)}</span></p>`).join('')}${ev.length>3?`<p>ועוד ${ev.length-3} אירועים</p>`:''}</div>`}).join('');
+  $('monthGrid').innerHTML=Array.from({length:42},(_,i)=>{const d=add(gridStart,i),inside=d.getMonth()===anchor.getMonth(),ev=eventsOn(iso(d));return `<div class="monthcell ${inside?'':'outside'} ${same(d,today)?'today':''}"><strong>${d.getDate()}</strong>${SinaiHolidays.get(iso(d)).map(n=>`<p class="holiday">${esc(n)}</p>`).join('')}${ev.slice(0,3).map(e=>`<p class="month-event">${SinaiIcons.svg(e.icon_key,e.title,15)}<span class="month-event-label">${esc(e.title)}</span></p>`).join('')}${ev.length>3?`<p>ועוד ${ev.length-3} אירועים</p>`:''}</div>`}).join('');
  }
 }
 SinaiHolidays.onChange(()=>{if(active)draw()});
 SinaiCandles.onChange(()=>{if(active)updateTodayCandles()});
 $('prev').onclick=()=>{anchor=mode==='week'?add(anchor,-7):new Date(anchor.getFullYear(),anchor.getMonth()-1,1);draw()};
 $('next').onclick=()=>{anchor=mode==='week'?add(anchor,7):new Date(anchor.getFullYear(),anchor.getMonth()+1,1);draw()};
-$('today').onclick=()=>{anchor=new Date();draw()};
+$('today').onclick=()=>{anchor=israelCalendarDate();lastCalendarDay=iso(anchor);draw()};
 $('week').onclick=()=>{mode='week';draw()};
 $('month').onclick=()=>{mode='month';draw()};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&active)updateTodayCandles()});
-setInterval(()=>{if(active)updateTodayCandles()},60000);
+// Follow Israel's calendar date even when the tablet stays open across Sunday midnight.
+function syncDisplayedCalendarDay(){
+ const current=israelCalendarDate(),key=iso(current);
+ if(key===lastCalendarDay)return;
+ lastCalendarDay=key;
+ anchor=current;
+ if(active)draw();
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){syncDisplayedCalendarDay();if(active)updateTodayCandles()}});
+window.addEventListener('focus',syncDisplayedCalendarDay);
+setInterval(()=>{syncDisplayedCalendarDay();if(active)updateTodayCandles()},60000);
 // Polling fallback for e-ink browsers where realtime may be suspended.
 setInterval(()=>{if(active)load()},60000);
 setInterval(()=>{if(active){draw();if(!channel)setupRealtime()}},300000);
